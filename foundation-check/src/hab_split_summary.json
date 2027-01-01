@@ -1,0 +1,104 @@
+{
+ "link_km": 10.0,
+ "seed": 1115,
+ "n_groups": 222,
+ "largest_group_tiles": 398,
+ "groups_per_split": {
+  "test": 36,
+  "train": 150,
+  "val": 36
+ },
+ "counts": {
+  "train": {
+   "HAB": 996,
+   "clouds": 66,
+   "land": 66,
+   "nonHAB": 909
+  },
+  "val": {
+   "HAB": 225,
+   "clouds": 16,
+   "land": 16,
+   "nonHAB": 205
+  },
+  "test": {
+   "HAB": 224,
+   "clouds": 28,
+   "land": 28,
+   "nonHAB": 203
+  }
+ },
+ "status_by_split": {
+  "test": {
+   "clouds": 28,
+   "imputed": 100,
+   "land": 28,
+   "near_measurment": 261,
+   "on_measurment": 66
+  },
+  "train": {
+   "clouds": 66,
+   "imputed": 416,
+   "land": 66,
+   "near_measurment": 1181,
+   "on_measurment": 308
+  },
+  "val": {
+   "clouds": 16,
+   "imputed": 120,
+   "land": 16,
+   "near_measurment": 254,
+   "on_measurment": 56
+  }
+ },
+ "dataset_by_split": {
+  "test": {
+   "Algal_Blooms_Sweden": 26,
+   "CalHABMAP": 4,
+   "DAIEDGE_compiled": 9,
+   "Florida_HABs": 118,
+   "HABSOS_NOAA": 94,
+   "HAEDAT": 26,
+   "NAA_plankton": 5,
+   "OBIS_HAB_Med": 4,
+   "REPHY": 41
+  },
+  "train": {
+   "Algal_Blooms_Sweden": 135,
+   "CalHABMAP": 13,
+   "DAIEDGE_compiled": 17,
+   "Florida_HABs": 532,
+   "HABSOS_NOAA": 280,
+   "HAEDAT": 67,
+   "NAA_plankton": 45,
+   "OBIS_HAB_Med": 22,
+   "REPHY": 378
+  },
+  "val": {
+   "Algal_Blooms_Sweden": 51,
+   "CalHABMAP": 18,
+   "DAIEDGE_compiled": 7,
+   "Florida_HABs": 86,
+   "HABSOS_NOAA": 42,
+   "HAEDAT": 78,
+   "NAA_plankton": 5,
+   "OBIS_HAB_Med": 6,
+   "REPHY": 17
+  }
+ },
+ "group_overlap": {
+  "train-val": 0,
+  "train-test": 0,
+  "val-test": 0
+ },
+ "exact_coord_overlap": {
+  "train-val": 0,
+  "train-test": 0,
+  "val-test": 0
+ },
+ "min_cross_split_distance_km": {
+  "train-val": 11.01,
+  "train-test": 10.84,
+  "val-test": 11.57
+ }
+}
