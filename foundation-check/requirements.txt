@@ -1,0 +1,13 @@
+terratorch==1.2.17
+peft>=0.15.0
+torch
+onnxruntime
+rasterio
+huggingface_hub
+pyarrow
+pandas
+numpy
+scikit-learn
+tifffile
+nbformat
+requests

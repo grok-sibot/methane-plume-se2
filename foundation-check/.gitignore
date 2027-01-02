@@ -1,0 +1,7 @@
+foundation-check-methane/
+foundation-check-hab/
+**/__pycache__/
+*.npy
+*.pt
+*.onnx
+.ipynb_checkpoints/
