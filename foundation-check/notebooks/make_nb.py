@@ -203,6 +203,7 @@ train_methane(model, X, meta, DEV, 'runs/prithvi_lora', epochs=EPOCHS, lr=LR, bs
 from methane_eval import (
     accumulate_iou_20m, iou_from_counts, pick_val_threshold, seen_unseen_map,
     scene_score_20m, hit_mask_20m, bootstrap_iou, bootstrap_rate, thr_at_fa,
+    chip_iou_rows,
 )
 import methane_fullres as mf
 
@@ -268,9 +269,35 @@ out['all_hit_5fa'] = float((hits >= thr5).mean()) if len(neg) else float('nan')
 out['fa_threshold_5pct'] = thr5
 out['n_fa_strict'] = int(len(strict))
 out['note_fa_reference'] = 'FA pairs use the full six-band reference as Prithvi frame 1, matching plume-chip scoring.'
+out['measured'] = not SMOKE_TEST
+sites = meta['site:location_name'].astype(str).values[te]
+seen_flag = subsets['seen']
+# per-chip arrays for a later CI recompute; site-grouped bootstrap now
+arrays = {'ids': meta.id.values[te], 'sites': sites, 'seen': seen_flag, 'hit_score': hits, 'fa_scene_scores': neg}
+for thr_name, thr in [('05', 0.5), ('val', val_thr)]:
+    tp, fp, fn = chip_iou_rows(pt, yt, thr=thr)
+    arrays[f'tp_{thr_name}'] = tp; arrays[f'fp_{thr_name}'] = fp; arrays[f'fn_{thr_name}'] = fn
+    for sub, sel in subsets.items():
+        if sel.any():
+            out[f'iou_{sub}_{thr_name}_ci'] = bootstrap_iou(tp[sel], fp[sel], fn[sel], sites[sel], n=BOOT_N)
+hit_flag = hits >= thr5
+for sub, sel in subsets.items():
+    if sel.any() and len(neg):
+        out[f'{sub}_hit_5fa_ci'] = bootstrap_rate(hit_flag[sel], sites[sel], n=BOOT_N)
+np.savez('methane_test_arrays.npz', **{k: np.asarray(v) for k, v in arrays.items()})
+ckpt = 'runs/prithvi_lora/final.pt'
+out['checkpoint_bytes'] = os.path.getsize(ckpt) if os.path.exists(ckpt) else None
+# CPU latency of one chip, measured on this runtime
+model_cpu = model.to('cpu').eval()
+x1 = torch.from_numpy(np.asarray(X[te[0]:te[0]+1, :19], np.float32))
+with torch.no_grad():
+    model_cpu(x1)
+    t0 = time.time(); model_cpu(x1); out['cpu_ms'] = (time.time() - t0) * 1000
+model.to(DEV)
 json.dump(out, open('results_methane.json','w'), indent=1)
 from report import write_report
-write_report({'methane': {'foundation': out, 'fr_neg': {'iou_all_05': 0.521, 'iou_seen_05': 0.543, 'iou_unseen_05': 0.435, 'unseen_hit_5fa': 0.402}}},
+write_report({'methane': {'foundation': out, 'fr_neg': {'iou_all_05': 0.521, 'iou_seen_05': 0.543, 'iou_unseen_05': 0.435, 'unseen_hit_5fa': 0.402}},
+              'efficiency': {'methane_foundation': {'params': out['params'], 'trainable': out['trainable'], 'bytes': out.get('checkpoint_bytes'), 'cpu_ms': out.get('cpu_ms')}}},
              'report_methane.md', open('reading.md').read())
 print(json.dumps({k: out[k] for k in out if 'hit' in k or k.startswith('iou_')}, indent=1))
 """
@@ -292,6 +319,25 @@ else:
     print('upload skipped')
 if SYNC_TRACKIO:
     print('SYNC_TRACKIO is True but this notebook does not sync a public Space.')
+"""
+        ),
+        md("## 10. Files to download"),
+        code(
+            """
+import zipfile
+WANTED = ['results_methane.json', 'results_methane_partial.json', 'report_methane.md', 'reading.md',
+          'methane_test_arrays.npz', 'two_frame_verify.json', 'runs/prithvi_lora/history.json', 'runs/prithvi_lora/final.pt']
+present = [f for f in WANTED if os.path.exists(f)]
+print('download these files:')
+for f in present: print(' ', f, os.path.getsize(f))
+with zipfile.ZipFile('foundation_check_methane_outputs.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in present: z.write(f)
+print('zip foundation_check_methane_outputs.zip', os.path.getsize('foundation_check_methane_outputs.zip'))
+try:
+    from google.colab import files
+    files.download('foundation_check_methane_outputs.zip')
+except Exception:
+    print('not on Colab: zip is in', os.getcwd())
 """
         ),
     ]
@@ -340,7 +386,7 @@ print('device', DEV, 'smoke', SMOKE_TEST)
         ),
         md("## 3. Write source modules"),
     ]
-    for name in ["paths.py", "bands.py", "hf_auth.py", "hab_eval.py", "hab_data.py", "adelaide.py", "models.py", "train.py", "report.py"]:
+    for name in ["paths.py", "bands.py", "hf_auth.py", "hab_eval.py", "hab_data.py", "adelaide.py", "adelaide_scenes.py", "models.py", "train.py", "report.py"]:
         cells.append(writefile_cell(name, _read(os.path.join(SRC, name))))
     cells.append(writefile_cell("hab_split.csv", _read(os.path.join(SRC, "hab_split.csv"))))
     cells += [
@@ -412,31 +458,50 @@ res = {'threshold_from_val': thr, 'val': metrics(y[va], pv, split.kind.values[va
 if not SMOKE_TEST:
     ci, ng, nb = bootstrap_cis(y[te], pt, split.kind.values[te], split.group.values[te], thr, n=BOOT_N)
     res['test_ci95'] = ci; res['n_test_groups'] = ng; res['n_boot'] = nb
+res['measured'] = not SMOKE_TEST
+ckpt = 'runs/terramind_lora/final.pt'
+res['checkpoint_bytes'] = os.path.getsize(ckpt) if os.path.exists(ckpt) else None
+model_cpu = model.to('cpu').eval()
+x1 = torch.from_numpy(np.asarray(tiles[te[0]:te[0]+1], np.float32))
+with torch.no_grad():
+    model_cpu(x1)
+    t0 = __import__('time').time(); model_cpu(x1); res['cpu_ms'] = (__import__('time').time() - t0) * 1000
+model.to(DEV)
 json.dump(res, open('results_hab.json','w'), indent=1)
 print(json.dumps({k: res[k] for k in ('threshold_from_val','test')}, indent=1))
-from report import write_report
-write_report({'hab': {'foundation': res, 'small': {'test': {'accuracy': 0.863, 'auroc': 0.924, 'recall_hab': 0.821, 'fpr_nonHAB': 0.113}},
-                     'r18ben': {'test': {'accuracy': 0.874, 'auroc': 0.938, 'recall_hab': 0.786, 'fpr_nonHAB': 0.064}}}},
-             'report_hab.md', open('reading.md').read())
-if not SMOKE_TEST:
-    print('Adelaide next: clone https://github.com/grok-sibot/hab-tile-se2 and score the 7 scenes with this model,')
-    print('writing p_fm_raw into scenes/*_tiles.csv, then adelaide.coastal_and_persistence(..., "p_fm_raw", thr).')
-    print('Use Earth Search + 1000 DN, same as the original case study.')
 """
         ),
-        md("## 8b. Adelaide coastal fraction and persistence (full run)"),
+        md("## 8b. Adelaide coastal fraction and persistence"),
         code(
             """
+import subprocess, pathlib
+from adelaide_scenes import run_adelaide, score_raw_tiles, apply_raw_offset
+repo = pathlib.Path('hab-tile-se2')
+if not repo.exists():
+    subprocess.run(['git', 'clone', '--depth', '1', 'https://github.com/grok-sibot/hab-tile-se2.git', str(repo)], check=True)
+# CPU scoring-path check on a synthetic RAW tile (always runs)
+synth = np.zeros((12, 256, 256), np.uint16); synth[:11] = 200; synth[11] = 6
+synth = apply_raw_offset(synth)
+p_synth = score_raw_tiles(model.to(DEV), [synth], device=DEV, batch=1)
+print('synthetic tile score', float(p_synth[0]))
 if SMOKE_TEST:
+    adelaide = {'smoke': True, 'scenes_scored': [], 'skipped_scenes': [], 'coastal': [], 'jaccard': [],
+                'note': 'smoke: synthetic scoring path ran; full scene download skipped'}
+    json.dump(adelaide, open('results_hab_adelaide.json','w'), indent=1)
     print('smoke: skip Adelaide scene download')
 else:
-    import subprocess, pathlib
-    repo = pathlib.Path('hab-tile-se2')
-    if not repo.exists():
-        subprocess.run(['git', 'clone', '--depth', '1', 'https://github.com/grok-sibot/hab-tile-se2.git', str(repo)], check=True)
-    print('Score the 7 scenes listed in adelaide-2026/README.md with this foundation model.')
-    print('Reuse adelaide-2026/run_scenes.py tiling, +1000 offset, and adelaide.coastal_and_persistence.')
-    print('Published comparison: flags were 96.5-100% coastal; Adelaide 23 Jan vs 21 Nov Jaccard 0.695 / 0.74.')
+    adelaide = run_adelaide(model, thr, '.', device=DEV, smoke=False)
+    print('Adelaide scored', adelaide.get('scenes_scored'), 'skipped', adelaide.get('skipped_scenes'))
+from report import write_report
+write_report({'hab': {'foundation': res,
+                      'small': {'test': {'accuracy': 0.863, 'auroc': 0.924, 'recall_hab': 0.821, 'fpr_nonHAB': 0.113}},
+                      'r18ben': {'test': {'accuracy': 0.874, 'auroc': 0.938, 'recall_hab': 0.786, 'fpr_nonHAB': 0.064},
+                                 'test_ci95': {'auroc': [0.9051647409856908, 0.9623881712926702]}},
+                      'adelaide': adelaide},
+              'efficiency': {'hab_foundation': {'params': res['params'], 'trainable': res['trainable'],
+                                               'bytes': res.get('checkpoint_bytes'), 'cpu_ms': res.get('cpu_ms')}}},
+             'report_hab.md', open('reading.md').read())
+print('published comparison: flags 96.5-100% coastal; Adelaide Jaccard 0.695 / 0.74')
 """
         ),
         md("## 9. Optional private upload (off by default)"),
@@ -450,6 +515,26 @@ if UPLOAD or SAVE_RUNS_PRIVATE:
     api.upload_folder(folder_path='runs/terramind_lora', repo_id=PRIVATE_REPO, path_in_repo='hab_terramind_lora')
 else:
     print('upload skipped')
+"""
+        ),
+        md("## 10. Files to download"),
+        code(
+            """
+import zipfile
+WANTED = ['results_hab.json', 'results_hab_adelaide.json', 'report_hab.md', 'reading.md',
+          'flag_coastal_fraction_fm.csv', 'flag_persistence_across_dates_fm.csv',
+          'runs/terramind_lora/history.json', 'runs/terramind_lora/final.pt']
+present = [f for f in WANTED if os.path.exists(f)]
+print('download these files:')
+for f in present: print(' ', f, os.path.getsize(f))
+with zipfile.ZipFile('foundation_check_hab_outputs.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    for f in present: z.write(f)
+print('zip foundation_check_hab_outputs.zip', os.path.getsize('foundation_check_hab_outputs.zip'))
+try:
+    from google.colab import files
+    files.download('foundation_check_hab_outputs.zip')
+except Exception:
+    print('not on Colab: zip is in', os.getcwd())
 """
         ),
     ]

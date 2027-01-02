@@ -44,6 +44,9 @@ python foundation-check/notebooks/make_nb.py
 
 # CPU tests (needs the caches and released ONNX files; see tests/test_parity.py env vars)
 python -m pytest foundation-check/tests -q
+
+# rebuild reports from results JSON only
+python foundation-check/make_report.py --methane results_methane.json --out-dir .
 ```
 
 On Colab, open `notebooks/methane_foundation_colab.ipynb` or `notebooks/hab_foundation_colab.ipynb`. Set `SMOKE_TEST = True` for a tiny dry run. `UPLOAD` and `SYNC_TRACKIO` default to False. `HF_TOKEN` is read from Colab secrets and never printed. Optional upload goes only to the private repo `sighmon/se2-foundation-check-runs`. The notebooks refuse to touch `sighmon/methane-fullres-runs`.
